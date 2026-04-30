@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Seconds Until Target</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0f172a;
+            color: #f8fafc;
+        }
+
+        .timer-font {
+            font-family: 'JetBrains+Mono', monospace;
+        }
+
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.3s linear;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+
+        /* Styling the datetime input */
+        input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+            filter: invert(1);
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div class="max-w-md w-full bg-slate-800/50 backdrop-blur-xl p-8 rounded-3xl shadow-2xl border border-slate-700/50 text-center">
+        <h1 class="text-slate-400 font-semibold uppercase tracking-widest text-sm mb-8">Seconds Until Target</h1>
+
+        <!-- Timer Circle -->
+        <div class="relative flex items-center justify-center mb-8">
+            <svg class="w-64 h-64">
+                <circle
+                    class="text-slate-700"
+                    stroke-width="8"
+                    stroke="currentColor"
+                    fill="transparent"
+                    r="120"
+                    cx="128"
+                    cy="128"
+                />
+                <circle
+                    id="progress-ring"
+                    class="progress-ring__circle text-emerald-500"
+                    stroke-width="8"
+                    stroke-dasharray="753.98"
+                    stroke-dashoffset="0"
+                    stroke-linecap="round"
+                    stroke="currentColor"
+                    fill="transparent"
+                    r="120"
+                    cx="128"
+                    cy="128"
+                />
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+                <div id="display" class="timer-font text-5xl font-bold text-white tabular-nums leading-none">0</div>
+                <div class="text-slate-500 text-xs mt-2 uppercase tracking-tighter">Total Seconds</div>
+            </div>
+        </div>
+
+        <!-- Inputs -->
+        <div id="setup-controls" class="space-y-6">
+            <div class="flex flex-col space-y-2 text-left">
+                <label for="date-input" class="text-xs text-slate-400 font-medium uppercase px-1">Target Date & Time</label>
+                <input 
+                    type="datetime-local" 
+                    id="date-input" 
+                    class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none transition-all text-white"
+                >
+            </div>
+
+            <button 
+                onclick="startCountdown()" 
+                id="start-btn"
+                class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold py-4 rounded-xl shadow-lg shadow-emerald-900/20 transition-all flex items-center justify-center gap-2"
+            >
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                Calculate & Start
+            </button>
+        </div>
+
+        <!-- Active Controls -->
+        <div id="active-controls" class="hidden space-y-4">
+            <div class="p-4 bg-slate-900/50 rounded-xl border border-slate-700/50 mb-4">
+                <p class="text-xs text-slate-500 uppercase mb-1">Targeting</p>
+                <p id="target-label" class="text-sm font-medium text-slate-300">--</p>
+            </div>
+            <button 
+                onclick="resetTimer()" 
+                class="w-full bg-rose-600/10 hover:bg-rose-600/20 text-rose-500 font-bold py-4 rounded-xl transition-all border border-rose-500/20"
+            >
+                Cancel & Reset
+            </button>
+        </div>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="fixed bottom-8 left-1/2 -translate-x-1/2 bg-emerald-500 text-slate-900 px-6 py-3 rounded-full font-bold shadow-xl translate-y-24 transition-transform duration-300 pointer-events-none">
+        Target Reached!
+    </div>
+
+    <script>
+        let targetTime = null;
+        let initialDiff = 0;
+        let timerId = null;
+
+        const display = document.getElementById('display');
+        const dateInput = document.getElementById('date-input');
+        const progressRing = document.getElementById('progress-ring');
+        const setupControls = document.getElementById('setup-controls');
+        const activeControls = document.getElementById('active-controls');
+        const targetLabel = document.getElementById('target-label');
+        const toast = document.getElementById('toast');
+
+        const RADIUS = 120;
+        const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+
+        // Set default min date to now
+        const now = new Date();
+        now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+        dateInput.min = now.toISOString().slice(0, 16);
+
+        function setProgress(percent) {
+            const offset = CIRCUMFERENCE - (percent / 100 * CIRCUMFERENCE);
+            progressRing.style.strokeDashoffset = offset;
+        }
+
+        function updateUI() {
+            const now = new Date().getTime();
+            const diffMs = targetTime - now;
+            const diffSec = Math.max(0, Math.floor(diffMs / 1000));
+
+            display.textContent = diffSec.toLocaleString();
+            
+            const percentage = initialDiff > 0 ? (diffSec / initialDiff) * 100 : 0;
+            setProgress(percentage);
+
+            if (diffSec <= 0) {
+                finishTimer();
+            }
+        }
+
+        function startCountdown() {
+            const selectedDate = new Date(dateInput.value);
+            const now = new Date();
+
+            if (!dateInput.value || selectedDate <= now) {
+                dateInput.classList.add('border-rose-500');
+                setTimeout(() => dateInput.classList.remove('border-rose-500'), 500);
+                return;
+            }
+
+            targetTime = selectedDate.getTime();
+            initialDiff = Math.floor((targetTime - now.getTime()) / 1000);
+            
+            targetLabel.textContent = selectedDate.toLocaleString([], { 
+                dateStyle: 'medium', 
+                timeStyle: 'short' 
+            });
+
+            setupControls.classList.add('hidden');
+            activeControls.classList.remove('hidden');
+            
+            updateUI();
+            timerId = setInterval(updateUI, 1000);
+        }
+
+        function resetTimer() {
+            if (timerId) clearInterval(timerId);
+            timerId = null;
+            targetTime = null;
+            initialDiff = 0;
+            
+            setupControls.classList.remove('hidden');
+            activeControls.classList.add('hidden');
+            display.textContent = '0';
+            setProgress(0);
+        }
+
+        function finishTimer() {
+            clearInterval(timerId);
+            timerId = null;
+            
+            toast.classList.remove('translate-y-24');
+            setTimeout(() => toast.classList.add('translate-y-24'), 4000);
+            
+            display.classList.add('text-emerald-400');
+            setTimeout(() => display.classList.remove('text-emerald-400'), 2000);
+        }
+
+        // Initialize progress ring
+        progressRing.style.strokeDasharray = `${CIRCUMFERENCE} ${CIRCUMFERENCE}`;
+        setProgress(0);
+    </script>
+</body>
+</html>
